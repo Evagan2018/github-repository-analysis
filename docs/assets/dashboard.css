@@ -590,6 +590,89 @@ body {
   font-weight: 700;
 }
 
+.daily-trend-period-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 1rem;
+  margin-top: 0.45rem;
+  font-size: 0.9rem;
+}
+
+.daily-trend-period-options .metric-choice {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  font-size: inherit;
+}
+
+.daily-trend-period-options input {
+  flex: none;
+  margin: 0;
+}
+
+.daily-trend-first-preset {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.daily-trend-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.6rem 0;
+}
+
+.daily-trend-navigation button {
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.daily-trend-navigation button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+#daily-trend-weekends {
+  width: auto;
+  padding-inline: 0.6rem;
+  font-size: 0.82rem;
+}
+
+#daily-trend-weekends[aria-pressed="true"] {
+  background: var(--accent-strong);
+  color: white;
+}
+
+.daily-trend-navigation input {
+  flex: 1 1 9rem;
+  min-width: 0;
+  accent-color: var(--accent-strong);
+}
+
+.daily-trend-navigation output {
+  min-height: 1.25rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+#daily-trend-resolution {
+  min-width: 7.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+#daily-trend-dates {
+  flex-basis: 100%;
+}
+
 .chart-surface {
   width: 100%;
   min-height: 360px;

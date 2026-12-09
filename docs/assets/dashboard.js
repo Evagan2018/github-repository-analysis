@@ -213,6 +213,13 @@ const ui = {
   dailyMetric: document.getElementById("daily-metric"),
   topRepoMetricLabel: document.getElementById("top-repo-metric-label"),
   dailyChartMetricLabel: document.getElementById("daily-chart-metric-label"),
+  dailyTrendPeriods: document.querySelectorAll('[name="daily-trend-period"]'),
+  dailyTrendZoomIn: document.getElementById("daily-trend-zoom-in"),
+  dailyTrendZoomOut: document.getElementById("daily-trend-zoom-out"),
+  dailyTrendResolution: document.getElementById("daily-trend-resolution"),
+  dailyTrendScroll: document.getElementById("daily-trend-scroll"),
+  dailyTrendWeekends: document.getElementById("daily-trend-weekends"),
+  dailyTrendDates: document.getElementById("daily-trend-dates"),
   heatmapMetricLabel: document.getElementById("heatmap-metric-label"),
   tableSummary: document.getElementById("table-summary"),
   repositoryTableBody: document.getElementById("repository-table-body"),
@@ -222,6 +229,8 @@ const state = {
   organization: "ALL",
   snapshotMetric: "total_views_14d",
   dailyMetric: "views_count",
+  dailyTrendWindow: { days: null, offsetFromEnd: 0, totalDays: 0 },
+  grayOutDailyTrendWeekends: false,
   data: null,
 };
 
@@ -1793,6 +1802,41 @@ function renderSnapshotHistoryChart() {
   );
 }
 
+function getDailyTrendWindow(totalDays, requestedDays, offsetFromEnd) {
+  const days = Math.min(requestedDays ?? totalDays, totalDays);
+  const maxStart = totalDays - days;
+  const start = Math.max(0, maxStart - offsetFromEnd);
+  return { days, start, maxStart };
+}
+
+function updateDailyTrendControls(dates, window) {
+  const range = dates.length
+    ? `${dates[0]} to ${dates.at(-1)}`
+    : "";
+  ui.dailyTrendDates.textContent = range;
+  ui.dailyTrendResolution.textContent = window.days
+    ? `${formatNumber(window.days)} ${window.days === 1 ? "day" : "days"} visible`
+    : "";
+  ui.dailyTrendScroll.max = window.maxStart;
+  ui.dailyTrendScroll.value = window.start;
+  ui.dailyTrendScroll.disabled = window.maxStart === 0;
+  ui.dailyTrendScroll.setAttribute("aria-valuetext", range);
+  ui.dailyTrendZoomIn.disabled = window.days <= 1;
+  ui.dailyTrendZoomOut.disabled = window.maxStart === 0;
+}
+
+function zoomDailyTrend(zoomIn) {
+  const view = state.dailyTrendWindow;
+  const window = getDailyTrendWindow(view.totalDays, view.days, view.offsetFromEnd);
+  const days = zoomIn ? Math.ceil(window.days / 2) : window.days * 2;
+  view.offsetFromEnd = view.totalDays - window.start - window.days;
+  view.days = days >= view.totalDays ? null : days;
+  ui.dailyTrendPeriods.forEach((radio) => {
+    radio.checked = radio.value === "all" && view.days === null;
+  });
+  renderDailyTrendChart();
+}
+
 function renderDailyTrendChart() {
   const metricName = DAILY_METRIC_BY_SNAPSHOT_METRIC[state.snapshotMetric] || "views_count";
   const metricConfig = DAILY_METRICS[metricName];
@@ -1800,19 +1844,35 @@ function renderDailyTrendChart() {
   const series = aggregateBy(rows, "metric_date", metricName).sort((left, right) =>
     left.key.localeCompare(right.key)
   );
-  const dates = series.map((row) => row.key);
-  const values = series.map((row) => row.value);
+  const view = state.dailyTrendWindow;
+  const firstDate = series[0]?.key;
+  const lastDate = series.at(-1)?.key;
+  view.totalDays = firstDate
+    ? (parseIsoDate(lastDate) - parseIsoDate(firstDate)) / 86400000 + 1
+    : 0;
+  const window = getDailyTrendWindow(view.totalDays, view.days, view.offsetFromEnd);
+  const dates = window.days
+    ? buildDateWindow(
+        toIsoDateKey(addUtcDays(parseIsoDate(firstDate), window.start + window.days - 1)),
+        window.days
+      )
+    : [];
+  const valuesByDate = new Map(series.map((row) => [row.key, row.value]));
+  const values = dates.map((date) => valuesByDate.get(date) ?? null);
+  const tickStep = Math.max(1, Math.ceil(dates.length / 8));
+  const tickDates = dates.filter((_, index) => index % tickStep === 0);
   const yAxisTicks =
     metricName === "views_count"
       ? Array.from({ length: 6 }, (_, index) =>
           ((DAILY_VIEWS_AXIS_MAX_BY_ORGANIZATION[state.organization] || 3000) / 5) * index
         )
-      : buildLinearAxisTicks(Math.max(...values, 0));
+      : buildLinearAxisTicks(series.reduce((max, row) => Math.max(max, row.value), 0));
   const yAxisMax = yAxisTicks.at(-1) || 1;
 
   ui.dailyChartMetricLabel.textContent = metricConfig.label;
+  updateDailyTrendControls(dates, window);
 
-  if (series.length < 2) {
+  if (series.length === 0) {
     renderEmptyState(
       "daily-trend-chart",
       "No daily trend yet",
@@ -1830,7 +1890,12 @@ function renderDailyTrendChart() {
         x: dates,
         y: values,
         marker: {
-          color: metricConfig.color,
+          color: state.grayOutDailyTrendWeekends
+            ? dates.map((date) => {
+                const weekday = parseIsoDate(date).getUTCDay();
+                return weekday === 0 || weekday === 6 ? "#9ca3af" : metricConfig.color;
+              })
+            : metricConfig.color,
           line: { color: "rgba(255,255,255,0.45)", width: 1 },
         },
         hovertemplate:
@@ -1844,11 +1909,13 @@ function renderDailyTrendChart() {
         ...plotLayoutBase.xaxis,
         title: "Metric date",
         type: "category",
+        fixedrange: true,
+        range: [-0.5, dates.length - 0.5],
         categoryorder: "array",
         categoryarray: dates,
         tickmode: "array",
-        tickvals: dates,
-        ticktext: dates.map(formatDateKeyWithWeekday),
+        tickvals: tickDates,
+        ticktext: tickDates.map(formatDateKeyWithWeekday),
       },
       yaxis: {
         ...plotLayoutBase.yaxis,
@@ -1983,6 +2050,26 @@ function renderAll() {
 }
 
 function attachEventListeners() {
+  ui.dailyTrendPeriods.forEach((radio) => {
+    radio.addEventListener("change", () => {
+      state.dailyTrendWindow.days = radio.value === "all" ? null : Number(radio.value);
+      state.dailyTrendWindow.offsetFromEnd = 0;
+      renderDailyTrendChart();
+    });
+  });
+  ui.dailyTrendZoomIn.addEventListener("click", () => zoomDailyTrend(true));
+  ui.dailyTrendZoomOut.addEventListener("click", () => zoomDailyTrend(false));
+  ui.dailyTrendWeekends.addEventListener("click", () => {
+    state.grayOutDailyTrendWeekends = !state.grayOutDailyTrendWeekends;
+    ui.dailyTrendWeekends.setAttribute("aria-pressed", String(state.grayOutDailyTrendWeekends));
+    renderDailyTrendChart();
+  });
+  ui.dailyTrendScroll.addEventListener("input", () => {
+    const { max, value } = ui.dailyTrendScroll;
+    state.dailyTrendWindow.offsetFromEnd = Number(max) - Number(value);
+    renderDailyTrendChart();
+  });
+
   ui.organizationFilter.addEventListener("change", (event) => {
     state.organization = event.target.value;
     renderAll();
