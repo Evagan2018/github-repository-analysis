@@ -641,13 +641,15 @@ body {
   cursor: default;
 }
 
-#daily-trend-weekends {
+#daily-trend-weekends,
+#heatmap-weekends {
   width: auto;
   padding-inline: 0.6rem;
   font-size: 0.82rem;
 }
 
-#daily-trend-weekends[aria-pressed="true"] {
+#daily-trend-weekends[aria-pressed="true"],
+#heatmap-weekends[aria-pressed="true"] {
   background: var(--accent-strong);
   color: white;
 }
@@ -664,12 +666,14 @@ body {
   font-size: 0.82rem;
 }
 
-#daily-trend-resolution {
+#daily-trend-resolution,
+#heatmap-resolution {
   min-width: 7.5rem;
   font-variant-numeric: tabular-nums;
 }
 
-#daily-trend-dates {
+#daily-trend-dates,
+#heatmap-dates {
   flex-basis: 100%;
 }
 

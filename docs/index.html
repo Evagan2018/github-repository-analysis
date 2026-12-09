@@ -178,6 +178,33 @@
             <span class="pill" id="heatmap-metric-label">Views</span>
           </div>
           <div id="heatmap-chart" class="chart-surface heatmap"></div>
+          <fieldset class="metric-control-group">
+            <legend>Recording view</legend>
+            <div class="daily-trend-period-options">
+              <label class="metric-choice"><input type="radio" name="heatmap-period" value="all" checked /><span>Show from the beginning</span></label>
+              <span class="daily-trend-first-preset">
+                <span>Last</span>
+                <label class="metric-choice"><input type="radio" name="heatmap-period" value="7" /><span>7 days</span></label>
+              </span>
+              <label class="metric-choice"><input type="radio" name="heatmap-period" value="14" /><span>14 days</span></label>
+              <label class="metric-choice"><input type="radio" name="heatmap-period" value="21" /><span>21 days</span></label>
+              <label class="metric-choice"><input type="radio" name="heatmap-period" value="28" /><span>28 days</span></label>
+              <label class="metric-choice"><input type="radio" name="heatmap-period" value="35" /><span>35 days</span></label>
+              <label class="metric-choice"><input type="radio" name="heatmap-period" value="42" /><span>42 days</span></label>
+              <label class="metric-choice"><input type="radio" name="heatmap-period" value="49" /><span>49 days</span></label>
+              <label class="metric-choice"><input type="radio" name="heatmap-period" value="56" /><span>56 days</span></label>
+              <label class="metric-choice"><input type="radio" name="heatmap-period" value="63" /><span>63 days</span></label>
+              <label class="metric-choice"><input type="radio" name="heatmap-period" value="70" /><span>70 days</span></label>
+            </div>
+          </fieldset>
+          <div class="daily-trend-navigation">
+            <button type="button" id="heatmap-zoom-in" aria-label="Zoom in" title="Zoom in" disabled>+</button>
+            <button type="button" id="heatmap-zoom-out" aria-label="Zoom out" title="Zoom out" disabled>&minus;</button>
+            <output id="heatmap-resolution" aria-label="Visible days"></output>
+            <input type="range" id="heatmap-scroll" min="0" max="0" value="0" step="1" aria-label="Scroll through recorded dates" disabled />
+            <button type="button" id="heatmap-weekends" aria-pressed="false">Gray out weekends</button>
+            <output id="heatmap-dates" for="heatmap-scroll"></output>
+          </div>
         </article>
       </section>
 

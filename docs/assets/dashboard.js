@@ -213,14 +213,9 @@ const ui = {
   dailyMetric: document.getElementById("daily-metric"),
   topRepoMetricLabel: document.getElementById("top-repo-metric-label"),
   dailyChartMetricLabel: document.getElementById("daily-chart-metric-label"),
-  dailyTrendPeriods: document.querySelectorAll('[name="daily-trend-period"]'),
-  dailyTrendZoomIn: document.getElementById("daily-trend-zoom-in"),
-  dailyTrendZoomOut: document.getElementById("daily-trend-zoom-out"),
-  dailyTrendResolution: document.getElementById("daily-trend-resolution"),
-  dailyTrendScroll: document.getElementById("daily-trend-scroll"),
-  dailyTrendWeekends: document.getElementById("daily-trend-weekends"),
-  dailyTrendDates: document.getElementById("daily-trend-dates"),
+  dailyTrendControls: getRecordingControls("daily-trend"),
   heatmapMetricLabel: document.getElementById("heatmap-metric-label"),
+  heatmapControls: getRecordingControls("heatmap"),
   tableSummary: document.getElementById("table-summary"),
   repositoryTableBody: document.getElementById("repository-table-body"),
 };
@@ -230,7 +225,7 @@ const state = {
   snapshotMetric: "total_views_14d",
   dailyMetric: "views_count",
   dailyTrendWindow: { days: null, offsetFromEnd: 0, totalDays: 0 },
-  grayOutDailyTrendWeekends: false,
+  heatmapWindow: { days: null, offsetFromEnd: 0, totalDays: 0 },
   data: null,
 };
 
@@ -1802,39 +1797,56 @@ function renderSnapshotHistoryChart() {
   );
 }
 
-function getDailyTrendWindow(totalDays, requestedDays, offsetFromEnd) {
+function getRecordingControls(prefix) {
+  return {
+    periods: document.querySelectorAll(`[name="${prefix}-period"]`),
+    zoomIn: document.getElementById(`${prefix}-zoom-in`),
+    zoomOut: document.getElementById(`${prefix}-zoom-out`),
+    resolution: document.getElementById(`${prefix}-resolution`),
+    scroll: document.getElementById(`${prefix}-scroll`),
+    weekends: document.getElementById(`${prefix}-weekends`),
+    dates: document.getElementById(`${prefix}-dates`),
+  };
+}
+
+function isWeekend(date) {
+  const weekday = parseIsoDate(date).getUTCDay();
+  return weekday === 0 || weekday === 6;
+}
+
+function getRecordingWindow(totalDays, requestedDays, offsetFromEnd) {
   const days = Math.min(requestedDays ?? totalDays, totalDays);
   const maxStart = totalDays - days;
   const start = Math.max(0, maxStart - offsetFromEnd);
   return { days, start, maxStart };
 }
 
-function updateDailyTrendControls(dates, window) {
+function updateRecordingControls(controls, dates, window) {
   const range = dates.length
     ? `${dates[0]} to ${dates.at(-1)}`
     : "";
-  ui.dailyTrendDates.textContent = range;
-  ui.dailyTrendResolution.textContent = window.days
+  controls.dates.textContent = range;
+  controls.resolution.textContent = window.days
     ? `${formatNumber(window.days)} ${window.days === 1 ? "day" : "days"} visible`
     : "";
-  ui.dailyTrendScroll.max = window.maxStart;
-  ui.dailyTrendScroll.value = window.start;
-  ui.dailyTrendScroll.disabled = window.maxStart === 0;
-  ui.dailyTrendScroll.setAttribute("aria-valuetext", range);
-  ui.dailyTrendZoomIn.disabled = window.days <= 1;
-  ui.dailyTrendZoomOut.disabled = window.maxStart === 0;
+  controls.scroll.max = window.maxStart;
+  controls.scroll.value = window.start;
+  controls.scroll.disabled = window.maxStart === 0;
+  controls.scroll.setAttribute("aria-valuetext", range);
+  controls.zoomIn.disabled = window.days <= 1;
+  controls.zoomOut.disabled = window.maxStart === 0;
+  controls.weekends.disabled = window.days === 0;
 }
 
-function zoomDailyTrend(zoomIn) {
-  const view = state.dailyTrendWindow;
-  const window = getDailyTrendWindow(view.totalDays, view.days, view.offsetFromEnd);
+function zoomRecording(view, controls, render, zoomIn) {
+  const window = getRecordingWindow(view.totalDays, view.days, view.offsetFromEnd);
   const days = zoomIn ? Math.ceil(window.days / 2) : window.days * 2;
   view.offsetFromEnd = view.totalDays - window.start - window.days;
   view.days = days >= view.totalDays ? null : days;
-  ui.dailyTrendPeriods.forEach((radio) => {
+  controls.periods.forEach((radio) => {
     radio.checked = radio.value === "all" && view.days === null;
   });
-  renderDailyTrendChart();
+  render();
 }
 
 function renderDailyTrendChart() {
@@ -1850,7 +1862,7 @@ function renderDailyTrendChart() {
   view.totalDays = firstDate
     ? (parseIsoDate(lastDate) - parseIsoDate(firstDate)) / 86400000 + 1
     : 0;
-  const window = getDailyTrendWindow(view.totalDays, view.days, view.offsetFromEnd);
+  const window = getRecordingWindow(view.totalDays, view.days, view.offsetFromEnd);
   const dates = window.days
     ? buildDateWindow(
         toIsoDateKey(addUtcDays(parseIsoDate(firstDate), window.start + window.days - 1)),
@@ -1870,7 +1882,7 @@ function renderDailyTrendChart() {
   const yAxisMax = yAxisTicks.at(-1) || 1;
 
   ui.dailyChartMetricLabel.textContent = metricConfig.label;
-  updateDailyTrendControls(dates, window);
+  updateRecordingControls(ui.dailyTrendControls, dates, window);
 
   if (series.length === 0) {
     renderEmptyState(
@@ -1890,11 +1902,8 @@ function renderDailyTrendChart() {
         x: dates,
         y: values,
         marker: {
-          color: state.grayOutDailyTrendWeekends
-            ? dates.map((date) => {
-                const weekday = parseIsoDate(date).getUTCDay();
-                return weekday === 0 || weekday === 6 ? "#9ca3af" : metricConfig.color;
-              })
+          color: view.grayOutWeekends
+            ? dates.map((date) => isWeekend(date) ? "#9ca3af" : metricConfig.color)
             : metricConfig.color,
           line: { color: "rgba(255,255,255,0.45)", width: 1 },
         },
@@ -1939,10 +1948,13 @@ function renderHeatmapChart() {
   const metricName = state.dailyMetric;
   const metricConfig = DAILY_METRICS[metricName];
   const rows = getFilteredDailyRows();
+  const view = state.heatmapWindow;
 
   ui.heatmapMetricLabel.textContent = metricConfig.label;
 
   if (rows.length === 0) {
+    view.totalDays = 0;
+    updateRecordingControls(ui.heatmapControls, [], getRecordingWindow(0, view.days, 0));
     renderEmptyState(
       "heatmap-chart",
       "Heatmap waiting for daily data",
@@ -1951,36 +1963,70 @@ function renderHeatmapChart() {
     return;
   }
 
-  const totalsByRepository = aggregateBy(rows, "repository_full_name", metricName).slice(0, 15);
+  const firstDate = rows.reduce(
+    (first, row) => row.metric_date < first ? row.metric_date : first,
+    rows[0].metric_date
+  );
+  const lastDate = rows.reduce(
+    (last, row) => row.metric_date > last ? row.metric_date : last,
+    rows[0].metric_date
+  );
+  view.totalDays = (parseIsoDate(lastDate) - parseIsoDate(firstDate)) / 86400000 + 1;
+  const window = getRecordingWindow(view.totalDays, view.days, view.offsetFromEnd);
+  const endDate = toIsoDateKey(addUtcDays(parseIsoDate(firstDate), window.start + window.days - 1));
+  const dates = buildDateWindow(endDate, window.days);
+  updateRecordingControls(ui.heatmapControls, dates, window);
+  const windowRows = rows.filter((row) => row.metric_date >= dates[0] && row.metric_date <= endDate);
+  const totalsByRepository = aggregateBy(windowRows, "repository_full_name", metricName).slice(0, 15);
   const topRepositoryNames = totalsByRepository.map((row) => row.key);
-  const filteredRows = rows.filter((row) => topRepositoryNames.includes(row.repository_full_name));
-  const dates = [...new Set(filteredRows.map((row) => row.metric_date))].sort();
+  const valuesByRepository = new Map(topRepositoryNames.map((name) => [name, new Map()]));
+  windowRows.forEach((row) => {
+    valuesByRepository.get(row.repository_full_name)?.set(row.metric_date, metricOrZero(row, metricName));
+  });
   const repositories = [...topRepositoryNames].reverse();
   const matrix = repositories.map((repository) =>
-    dates.map((metricDate) => {
-      const hit = filteredRows.find(
-        (row) => row.repository_full_name === repository && row.metric_date === metricDate
-      );
-      return hit ? metricOrZero(hit, metricName) : 0;
-    })
+    dates.map((metricDate) => valuesByRepository.get(repository).get(metricDate) ?? 0)
   );
+
+  const heatmap = {
+    type: "heatmap",
+    x: dates,
+    y: repositories,
+    z: matrix,
+    xgap: 1,
+    ygap: 1,
+    colorscale: HEATMAP_COLOR_SCALES[metricName] || HEATMAP_COLOR_SCALES.views_count,
+    hovertemplate: "%{y}<br>%{x}<br>" + metricConfig.label + ": %{z:,}<extra></extra>",
+  };
+  const traces = [heatmap];
+  if (view.grayOutWeekends && matrix.length) {
+    const weekends = dates.map(isWeekend);
+    const values = matrix.flat();
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    heatmap.zmin = min === max ? min - 0.5 : min;
+    heatmap.zmax = min === max ? max + 0.5 : max;
+    heatmap.hoverongaps = false;
+    heatmap.z = matrix.map((row) => row.map((value, day) => weekends[day] ? null : value));
+    const grayscale = heatmap.colorscale.map(([position, color]) => {
+      const red = Number.parseInt(color.slice(1, 3), 16);
+      const green = Number.parseInt(color.slice(3, 5), 16);
+      const blue = Number.parseInt(color.slice(5, 7), 16);
+      const gray = Math.round(0.2126 * red + 0.7152 * green + 0.0722 * blue);
+      return [position, `rgb(${gray}, ${gray}, ${gray})`];
+    });
+    traces.push({
+      ...heatmap,
+      z: matrix.map((row) => row.map((value, day) => weekends[day] ? value : null)),
+      colorscale: grayscale,
+      showscale: false,
+    });
+  }
 
   preparePlotContainer("heatmap-chart");
   Plotly.react(
     "heatmap-chart",
-    [
-      {
-        type: "heatmap",
-        x: dates,
-        y: repositories,
-        z: matrix,
-        xgap: 1,
-        ygap: 1,
-        colorscale: HEATMAP_COLOR_SCALES[metricName] || HEATMAP_COLOR_SCALES.views_count,
-        hovertemplate:
-          "%{y}<br>%{x}<br>" + metricConfig.label + ": %{z:,}<extra></extra>",
-      },
-    ],
+    traces,
     {
       ...plotLayoutBase,
       plot_bgcolor: "rgba(21, 52, 44, 0.14)",
@@ -1989,6 +2035,8 @@ function renderHeatmapChart() {
         ...plotLayoutBase.xaxis,
         title: "Metric date",
         type: "category",
+        fixedrange: true,
+        range: [-0.5, dates.length - 0.5],
         categoryorder: "array",
         categoryarray: dates,
         tickmode: "array",
@@ -2049,26 +2097,31 @@ function renderAll() {
   renderRepositoryTable();
 }
 
-function attachEventListeners() {
-  ui.dailyTrendPeriods.forEach((radio) => {
+function attachRecordingControls(controls, view, render) {
+  controls.periods.forEach((radio) => {
     radio.addEventListener("change", () => {
-      state.dailyTrendWindow.days = radio.value === "all" ? null : Number(radio.value);
-      state.dailyTrendWindow.offsetFromEnd = 0;
-      renderDailyTrendChart();
+      view.days = radio.value === "all" ? null : Number(radio.value);
+      view.offsetFromEnd = 0;
+      render();
     });
   });
-  ui.dailyTrendZoomIn.addEventListener("click", () => zoomDailyTrend(true));
-  ui.dailyTrendZoomOut.addEventListener("click", () => zoomDailyTrend(false));
-  ui.dailyTrendWeekends.addEventListener("click", () => {
-    state.grayOutDailyTrendWeekends = !state.grayOutDailyTrendWeekends;
-    ui.dailyTrendWeekends.setAttribute("aria-pressed", String(state.grayOutDailyTrendWeekends));
-    renderDailyTrendChart();
+  controls.zoomIn.addEventListener("click", () => zoomRecording(view, controls, render, true));
+  controls.zoomOut.addEventListener("click", () => zoomRecording(view, controls, render, false));
+  controls.weekends.addEventListener("click", () => {
+    view.grayOutWeekends = !view.grayOutWeekends;
+    controls.weekends.setAttribute("aria-pressed", String(view.grayOutWeekends));
+    render();
   });
-  ui.dailyTrendScroll.addEventListener("input", () => {
-    const { max, value } = ui.dailyTrendScroll;
-    state.dailyTrendWindow.offsetFromEnd = Number(max) - Number(value);
-    renderDailyTrendChart();
+  controls.scroll.addEventListener("input", () => {
+    const { max, value } = controls.scroll;
+    view.offsetFromEnd = Number(max) - Number(value);
+    render();
   });
+}
+
+function attachEventListeners() {
+  attachRecordingControls(ui.dailyTrendControls, state.dailyTrendWindow, renderDailyTrendChart);
+  attachRecordingControls(ui.heatmapControls, state.heatmapWindow, renderHeatmapChart);
 
   ui.organizationFilter.addEventListener("change", (event) => {
     state.organization = event.target.value;
