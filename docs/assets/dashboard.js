@@ -2069,8 +2069,9 @@ function renderRepositoryTable() {
   ui.tableSummary.textContent = `${formatNumber(rows.length)} repositories shown`;
   ui.repositoryTableBody.innerHTML = rows
     .map(
-      (row) => `
+      (row, index) => `
         <tr>
+          <td class="repository-rank">${index + 1}</td>
           <td>
             <a href="${row.link_2_repository}" target="_blank" rel="noreferrer">${row.repository}</a>
             <span class="repo-meta">${row.repository_full_name}</span>

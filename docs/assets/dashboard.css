@@ -742,6 +742,12 @@ tbody td {
   vertical-align: top;
 }
 
+.repository-rank {
+  width: 1%;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 tbody tr:nth-child(even) {
   background: rgba(215, 239, 224, 0.16);
 }
