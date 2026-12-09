@@ -1718,6 +1718,11 @@ function renderOrganizationRepositoryComparisonDashboard(chartConfig) {
 }
 
 function renderOrganizationRepositoriesComparisonCharts() {
+  const armExamplesCount = document.getElementById("arm-examples-repository-count");
+  if (armExamplesCount) {
+    const count = getOrganizationSnapshotRows("arm-examples").length;
+    armExamplesCount.textContent = `${formatNumber(count)} ${count === 1 ? "repository" : "repositories"}`;
+  }
   ORGANIZATION_REPOSITORY_CHARTS.forEach(renderOrganizationRepositoryComparisonDashboard);
 }
 
