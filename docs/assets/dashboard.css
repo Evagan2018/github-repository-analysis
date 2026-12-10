@@ -283,6 +283,12 @@ body {
   grid-column: 1 / -1;
 }
 
+.repository-lookback-summary {
+  margin: 0.55rem 0 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
 .repository-filter-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -639,6 +645,45 @@ body {
 .daily-trend-navigation button:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+.daily-trend-navigation .repository-playback-button {
+  width: auto;
+  min-height: 2rem;
+  height: auto;
+  padding: 0.25rem 0.6rem;
+}
+
+.repository-playback-date {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.repository-playback-scale {
+  display: grid;
+  flex: 1 1 100%;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.repository-playback-scale input {
+  width: 100%;
+  margin: 0;
+}
+
+.repository-playback-steps {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.repository-playback-scale-labels {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
 }
 
 #daily-trend-weekends,

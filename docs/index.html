@@ -246,6 +246,56 @@
             <span class="pill" id="arm-examples-repository-count">Loading...</span>
           </div>
           <div class="repository-chart-controls" aria-label="arm-examples repository metric controls">
+            <template id="repository-playback-template">
+            <fieldset class="metric-control-group repository-filter-group">
+              <legend>Lookback period</legend>
+              <div class="daily-trend-period-options">
+              <label class="metric-choice"><input type="radio" name="arm-examples-lookback" value="all" /><span>Show from the beginning</span></label>
+              <label class="metric-choice"><input type="radio" name="arm-examples-lookback" value="14" checked /><span>14d</span></label>
+              <label class="metric-choice"><input type="radio" name="arm-examples-lookback" value="21" /><span>21d</span></label>
+              <label class="metric-choice"><input type="radio" name="arm-examples-lookback" value="28" /><span>28d</span></label>
+              <label class="metric-choice"><input type="radio" name="arm-examples-lookback" value="35" /><span>35d</span></label>
+              <label class="metric-choice"><input type="radio" name="arm-examples-lookback" value="42" /><span>42d</span></label>
+              <label class="metric-choice"><input type="radio" name="arm-examples-lookback" value="49" /><span>49d</span></label>
+              <label class="metric-choice"><input type="radio" name="arm-examples-lookback" value="56" /><span>56d</span></label>
+              <label class="metric-choice"><input type="radio" name="arm-examples-lookback" value="63" /><span>63d</span></label>
+              <label class="metric-choice"><input type="radio" name="arm-examples-lookback" value="70" /><span>70d</span></label>
+              </div>
+              <p class="repository-lookback-summary" id="arm-examples-lookback-summary" hidden></p>
+              <div class="daily-trend-navigation">
+                <label class="repository-playback-date" for="arm-examples-playback-mode">Playback values</label>
+                <select class="repository-filter-select" id="arm-examples-playback-mode" disabled>
+                  <option value="cumulative">Cumulative</option>
+                  <option value="daily">Daily values</option>
+                  <option value="weekly">Weekly values</option>
+                  <option value="monthly">Monthly values</option>
+                </select>
+                <label class="repository-playback-date" for="arm-examples-playback-speed">Speed</label>
+                <select class="repository-filter-select" id="arm-examples-playback-speed" disabled>
+                  <option value="0.25">0.25x</option>
+                  <option value="0.5">0.5x</option>
+                  <option value="1" selected>1x</option>
+                  <option value="1.5">1.5x</option>
+                  <option value="2">2x</option>
+                </select>
+                <button type="button" class="repository-playback-button" id="arm-examples-play" disabled>Play change over time</button>
+                <button type="button" class="repository-playback-button" id="arm-examples-reset" disabled>Reset</button>
+                <div class="repository-playback-scale">
+                  <input type="range" id="arm-examples-playback-slider" list="arm-examples-playback-ticks" min="0" max="0" value="0" step="1" aria-label="Select playback position" disabled />
+                  <datalist id="arm-examples-playback-ticks"></datalist>
+                  <div class="repository-playback-scale-labels" aria-hidden="true">
+                    <span id="arm-examples-playback-scale-start"></span>
+                    <span id="arm-examples-playback-scale-end"></span>
+                  </div>
+                  <div class="repository-playback-steps">
+                    <button type="button" class="repository-playback-button" id="arm-examples-playback-previous" disabled>Previous</button>
+                    <button type="button" class="repository-playback-button" id="arm-examples-playback-next" disabled>Next</button>
+                  </div>
+                </div>
+                <output class="repository-playback-date" id="arm-examples-playback-date" for="arm-examples-playback-slider" aria-live="off"></output>
+              </div>
+            </fieldset>
+            </template>
             <fieldset class="metric-control-group">
               <legend>Graphs of interest</legend>
               <label class="metric-choice">
@@ -723,7 +773,7 @@
                       <div class="repository-filter-metric-grid">
                     <div class="repository-filter-metric-row">
                       <span class="repository-filter-metric-label">
-                        <span>Total views (14d)</span>
+                        <span data-repository-metric-label="total_views_14d">Total views (14d)</span>
                         <code>tv_14d</code>
                       </span>
                       <select
@@ -769,7 +819,7 @@
                     </div>
                     <div class="repository-filter-metric-row">
                       <span class="repository-filter-metric-label">
-                        <span>Unique visitors (14d)</span>
+                        <span data-repository-metric-label="unique_visitors_14d">Unique visitors (14d)</span>
                         <code>uv_14d</code>
                       </span>
                       <select
@@ -815,7 +865,7 @@
                     </div>
                     <div class="repository-filter-metric-row">
                       <span class="repository-filter-metric-label">
-                        <span>Unique cloners (14d)</span>
+                        <span data-repository-metric-label="unique_cloners_14d">Unique cloners (14d)</span>
                         <code>uc_14d</code>
                       </span>
                       <select

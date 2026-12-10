@@ -307,6 +307,261 @@ function getOrganizationSnapshotRows(organizationName) {
   );
 }
 
+const repositoryLookbacks = new Map(ORGANIZATION_REPOSITORY_CHARTS.map(({ organization }) => [
+  organization,
+  { days: 14, rows: null, frame: null, timer: null, repositoryOrder: new Map() },
+]));
+
+function getRepositoryMetricRows(organization) {
+  return repositoryLookbacks.get(organization)?.rows ?? getOrganizationSnapshotRows(organization);
+}
+
+function getRepositoryMetricLabel(definition, organization) {
+  const lookback = repositoryLookbacks.get(organization);
+  const mode = lookback?.frame?.mode;
+  if (mode) {
+    const cumulative = mode === "cumulative";
+    const scope = mode.charAt(0).toUpperCase() + mode.slice(1);
+    const isViews = definition.metricName === "total_views_14d";
+    const label = isViews ? definition.label : `Daily ${definition.label.toLowerCase()}`;
+    const suffix = cumulative || definition.metricName === "unique_cloners_14d" ? " sum" : "";
+    return `${label}${suffix} (${scope})`;
+  }
+  const days = lookback ? lookback.days : 14;
+  if (days === 14) return definition.name;
+  const label = definition.metricName === "total_views_14d"
+    ? definition.label
+    : `Daily ${definition.label.toLowerCase()} sum`;
+  return `${label} (${days === null ? "all history" : `${days}d`})`;
+}
+
+function getRepositoryDailyPeriod(organization, days) {
+  const dailyRows = (state.data.daily_traffic || []).filter((row) => row.organization === organization);
+  const end = dailyRows.reduce((latest, row) => row.metric_date > latest ? row.metric_date : latest, "");
+  if (!end) return null;
+
+  const start = days === null
+    ? dailyRows.reduce((earliest, row) => row.metric_date < earliest ? row.metric_date : earliest, end)
+    : toIsoDateKey(addUtcDays(parseIsoDate(end), 1 - days));
+  return { start, end, dailyRows: dailyRows.filter((row) => row.metric_date >= start) };
+}
+
+function sumRepositoryDailyRows(organization, dailyRows) {
+  const rows = getOrganizationSnapshotRows(organization).map((row) => ({
+    ...row,
+    total_views_14d: 0,
+    unique_visitors_14d: 0,
+    unique_cloners_14d: 0,
+  }));
+  const byName = new Map(rows.map((row) => [row.repository_full_name.toLowerCase(), row]));
+  dailyRows.forEach((daily) => {
+    const totals = byName.get(daily.repository_full_name.toLowerCase());
+    if (!totals) return;
+    for (const [metric, dailyMetric] of Object.entries(DAILY_METRIC_BY_SNAPSHOT_METRIC)) {
+      totals[metric] += metricOrZero(daily, dailyMetric);
+    }
+  });
+  return rows;
+}
+
+function updateRepositoryLookback(organization, days) {
+  const lookback = repositoryLookbacks.get(organization);
+  lookback.days = days;
+  lookback.rows = null;
+  const summary = document.getElementById(`${organization}-lookback-summary`);
+  summary.hidden = days === 14;
+  if (days === 14) return;
+  const period = getRepositoryDailyPeriod(organization, days);
+  if (!period) {
+    lookback.rows = [];
+    summary.textContent = `No daily traffic recorded for ${organization}.`;
+    return;
+  }
+  const { start, end, dailyRows } = period;
+  lookback.rows = sumRepositoryDailyRows(organization, dailyRows);
+  summary.textContent = `${start} to ${end}. Counts use available daily records. Unique visitor and cloner sums can count repeat users across days. Custom condition aliases apply to the selected period.`;
+}
+
+function attachRepositoryPlayback(organization, render) {
+  const control = (suffix) => document.getElementById(`${organization}-${suffix}`);
+  const play = control("play");
+  const reset = control("reset");
+  const mode = control("playback-mode");
+  const speed = control("playback-speed");
+  const slider = control("playback-slider");
+  const previous = control("playback-previous");
+  const next = control("playback-next");
+  const ticks = control("playback-ticks");
+  const scaleStart = control("playback-scale-start");
+  const scaleEnd = control("playback-scale-end");
+  const readout = control("playback-date");
+  const playback = repositoryLookbacks.get(organization);
+  let period;
+  let index;
+  let dates;
+  let buckets;
+  let max;
+  let repositoryOrder;
+
+  function playbackUnit() {
+    return { weekly: "Week", monthly: "Month" }[mode.value] ?? "Day";
+  }
+
+  function pause() {
+    clearTimeout(playback.timer);
+    playback.timer = null;
+    play.textContent = playback.frame ? "Resume" : "Play change over time";
+  }
+
+  function resetPlayback() {
+    playback.frame = null;
+    pause();
+    readout.textContent = "";
+    reset.disabled = true;
+    period = getRepositoryDailyPeriod(organization, playback.days);
+    mode.value = "cumulative";
+    updatePlaybackPeriods();
+    slider.removeAttribute("aria-valuetext");
+    slider.disabled = !period;
+    mode.disabled = !period;
+    speed.disabled = !period;
+    play.disabled = !period;
+  }
+
+  function updatePlaybackPeriods() {
+    dates = [];
+    buckets = [];
+    max = 1;
+    if (period) {
+      const dayCount = (parseIsoDate(period.end) - parseIsoDate(period.start)) / 86400000 + 1;
+      const days = buildDateWindow(period.end, dayCount);
+      dates = days.filter((date) => date === period.end ||
+        (mode.value === "weekly" ? parseIsoDate(date).getUTCDay() === 0 :
+          mode.value === "monthly" ? addUtcDays(parseIsoDate(date), 1).getUTCDate() === 1 : true)
+      );
+      if (mode.value !== "cumulative") {
+        buckets = dates.map((end, position) => {
+          const start = position === 0 ? period.start :
+            toIsoDateKey(addUtcDays(parseIsoDate(dates[position - 1]), 1));
+          const rows = sumRepositoryDailyRows(organization, period.dailyRows.filter(
+            (row) => row.metric_date >= start && row.metric_date <= end
+          ));
+          return { start, rows };
+        });
+      }
+      const rows = buckets.length ? buckets.flatMap((bucket) => bucket.rows) :
+        sumRepositoryDailyRows(organization, period.dailyRows);
+      for (const row of rows) {
+        for (const metric of REPOSITORY_METRIC_DEFINITIONS) {
+          max = Math.max(max, metricOrZero(row, metric.metricName));
+        }
+      }
+    }
+    slider.max = Math.max(0, dates.length - 1);
+    slider.value = slider.max;
+    updateStepButtons();
+    const unit = playbackUnit();
+    ticks.innerHTML = dates.map((_, position) => `<option value="${position}"></option>`).join("");
+    scaleStart.textContent = dates.length ? `${unit} 1` : "";
+    scaleEnd.textContent = dates.length > 1 ? `${unit} ${dates.length}` : "";
+    slider.setAttribute("aria-label", `Select playback ${unit.toLowerCase()}`);
+  }
+
+  function preparePlayback() {
+    repositoryOrder = playback.repositoryOrder;
+  }
+
+  function updateStepButtons() {
+    const position = Number(slider.value);
+    previous.disabled = position <= 0;
+    next.disabled = position >= Number(slider.max);
+  }
+
+  function showFrame() {
+    const date = dates[index];
+    const bucket = buckets[index];
+    const rows = bucket?.rows ?? sumRepositoryDailyRows(organization, period.dailyRows.filter((row) => row.metric_date <= date));
+    const unit = playbackUnit();
+    const range = bucket && bucket.start !== date ? `${bucket.start} to ${date}` : formatDateKeyWithWeekday(date);
+    playback.frame = { rows, max, repositoryOrder, mode: mode.value };
+    readout.textContent = `${unit} ${index + 1} of ${dates.length}: ${range} (${bucket ? mode.value + " values" : "cumulative daily counts"})`;
+    slider.value = index;
+    updateStepButtons();
+    slider.setAttribute("aria-valuetext", readout.textContent);
+    reset.disabled = false;
+    render();
+  }
+
+  function step() {
+    showFrame();
+    if (index + 1 === dates.length) {
+      playback.timer = null;
+      play.textContent = "Replay";
+      return;
+    }
+    scheduleNextFrame();
+  }
+
+  function scheduleNextFrame() {
+    const normalDelay = Math.min(400, Math.max(140, 9000 / dates.length));
+    playback.timer = setTimeout(() => {
+      index += 1;
+      step();
+    }, normalDelay / Number(speed.value));
+  }
+
+  speed.addEventListener("change", () => {
+    if (playback.timer !== null) {
+      clearTimeout(playback.timer);
+      scheduleNextFrame();
+    }
+  });
+
+  play.addEventListener("click", () => {
+    if (playback.timer !== null) {
+      pause();
+      return;
+    }
+    if (!period) return;
+    if (!playback.frame || index + 1 === dates.length) {
+      preparePlayback();
+      index = 0;
+    } else {
+      index += 1;
+    }
+    play.textContent = "Pause";
+    step();
+  });
+  function seek(position) {
+    if (!period) return;
+    if (!playback.frame) preparePlayback();
+    index = Math.max(0, Math.min(position, dates.length - 1));
+    pause();
+    showFrame();
+    play.textContent = index + 1 === dates.length ? "Replay" : "Resume";
+  }
+
+  slider.addEventListener("input", () => seek(Number(slider.value)));
+  previous.addEventListener("click", () => seek(Number(slider.value) - 1));
+  next.addEventListener("click", () => seek(Number(slider.value) + 1));
+  mode.addEventListener("change", () => {
+    if (!period) return;
+    const date = playback.frame ? dates[index] : period.end;
+    if (!playback.frame) preparePlayback();
+    pause();
+    updatePlaybackPeriods();
+    index = dates.findIndex((end) => end >= date);
+    showFrame();
+    play.textContent = index + 1 === dates.length ? "Replay" : "Resume";
+  });
+  reset.addEventListener("click", () => {
+    resetPlayback();
+    render();
+  });
+  resetPlayback();
+  return resetPlayback;
+}
+
 function getRepositoryFilterMetricRowsMarkup(controlName) {
   const safeControlName = escapeHtml(controlName);
 
@@ -317,7 +572,7 @@ function getRepositoryFilterMetricRowsMarkup(controlName) {
     return `
       <div class="repository-filter-metric-row">
         <span class="repository-filter-metric-label">
-          <span>${escapeHtml(metricLabel)}</span>
+          <span data-repository-metric-label="${escapeHtml(definition.metricName)}">${escapeHtml(metricLabel)}</span>
           <code>${escapeHtml(definition.abbreviation)}</code>
         </span>
         <select
@@ -760,7 +1015,7 @@ function getSelectedRepositoryNames(controlName) {
 }
 
 function getRepositoryMetricSummaryValues(organization, metricName) {
-  const values = getOrganizationSnapshotRows(organization).map((row) =>
+  const values = getRepositoryMetricRows(organization).map((row) =>
     metricOrZero(row, metricName)
   );
 
@@ -803,7 +1058,7 @@ function updateRepositoryFilterMetricSummaries(chartConfig) {
 }
 
 function updateRepositoryMetricControlSummaries(chartConfig) {
-  const rows = getOrganizationSnapshotRows(chartConfig.organization);
+  const rows = getRepositoryMetricRows(chartConfig.organization);
 
   document
     .querySelectorAll(`[name="${chartConfig.controlName}-metric"]`)
@@ -829,7 +1084,7 @@ function updateRepositoryMetricControlSummaries(chartConfig) {
       const minValue = values.length > 0 ? Math.min(...values) : null;
       const maxValue = values.length > 0 ? Math.max(...values) : null;
 
-      titleElement.textContent = metricDefinition.name;
+      titleElement.textContent = getRepositoryMetricLabel(metricDefinition, chartConfig.organization);
       rangeElement.textContent =
         minValue == null || maxValue == null
           ? "min: - max: -"
@@ -1100,7 +1355,7 @@ function normalizeRepositoryFilterControls(controlName, changedControl = null) {
 
 function getRepositoryFilterSelectedNames(chartConfig) {
   const { controlName, organization } = chartConfig;
-  const rows = getOrganizationSnapshotRows(organization);
+  const rows = getRepositoryMetricRows(organization);
   const selectedRepositories = new Set();
   const allControl = getRepositoryFilterControl(controlName, "all");
   const listControl = getRepositoryFilterControl(controlName, "list");
@@ -1524,15 +1779,20 @@ function renderOrganizationRepositoriesComparisonChart(elementId, organizationNa
   const selectedMetricSet = new Set(
     metricDefinitions.map((metric) => metric.metricName)
   );
-  const rows = (state.data.current_snapshot || [])
+  const playback = repositoryLookbacks.get(organizationName);
+  const frame = playback?.frame;
+  const rows = (frame?.rows ?? getRepositoryMetricRows(organizationName))
     .filter(
       (row) =>
-        row.organization === organizationName &&
-        (!selectedRepositorySet ||
+        !selectedRepositorySet ||
           shouldPreserveUnselectedRepositories ||
-          selectedRepositorySet.has(row.repository))
+          selectedRepositorySet.has(row.repository)
     )
     .sort((left, right) => {
+      if (frame) {
+        return (frame.repositoryOrder.get(left.repository) ?? Infinity) -
+          (frame.repositoryOrder.get(right.repository) ?? Infinity) || 0;
+      }
       if (shouldPreserveUnselectedRepositories) {
         const leftSelected = selectedRepositorySet.has(left.repository);
         const rightSelected = selectedRepositorySet.has(right.repository);
@@ -1554,6 +1814,10 @@ function renderOrganizationRepositoriesComparisonChart(elementId, organizationNa
     return;
   }
 
+  if (playback && !frame) {
+    playback.repositoryOrder = new Map(rows.map((row, index) => [row.repository, index]));
+  }
+
   const displayRows = [...rows].reverse();
   const repositoryNames = displayRows.map((row) => row.repository);
   const repositoryFullNames = displayRows.map((row) => row.repository_full_name);
@@ -1571,7 +1835,7 @@ function renderOrganizationRepositoriesComparisonChart(elementId, organizationNa
   const allRawValues = rowsForAxis.flatMap((row) =>
     metricDefinitions.map((trace) => metricOrZero(row, trace.metricName))
   );
-  const maxRawValue = Math.max(...allRawValues, 0);
+  const maxRawValue = frame?.max ?? Math.max(...allRawValues, 0);
   const compressedTicks = customAxis ? [...customAxis.ticks] : [];
   const largestCompressedTick = compressedTicks.at(-1);
 
@@ -1599,12 +1863,14 @@ function renderOrganizationRepositoriesComparisonChart(elementId, organizationNa
         type: "linear",
         rangemode: "tozero",
         tickformat: ",d",
+        ...(frame && { range: [0, frame.max * 1.05] }),
       };
 
   preparePlotContainer(elementId);
   const plotResult = Plotly.react(
     elementId,
     traces.map((trace) => {
+      const label = getRepositoryMetricLabel(trace, organizationName);
       const rawValues = displayRows.map((row) => metricOrZero(row, trace.metricName));
       const visibleValues = rawValues.map((value, index) => {
         const row = displayRows[index];
@@ -1618,7 +1884,7 @@ function renderOrganizationRepositoriesComparisonChart(elementId, organizationNa
       return {
         type: "bar",
         orientation: "h",
-        name: trace.name,
+        name: label,
         y: repositoryNames,
         x: customAxis
           ? visibleValues.map((value) =>
@@ -1634,7 +1900,7 @@ function renderOrganizationRepositoriesComparisonChart(elementId, organizationNa
           line: { color: "rgba(255,255,255,0.45)", width: 1 },
         },
         hovertemplate:
-          "%{customdata[0]}<br>" + trace.name + ": %{customdata[1]:,}<extra></extra>",
+          "%{customdata[0]}<br>" + label + ": %{customdata[1]:,}<extra></extra>",
       };
     }),
     {
@@ -1692,6 +1958,12 @@ function renderOrganizationRepositoryComparisonDashboard(chartConfig) {
   const metricDefinitions = getSelectedRepositoryMetricDefinitions(controlName);
   const selectedRepositoryNames = getSelectedRepositoryNames(controlName);
   updateRepositoryMetricControlSummaries(chartConfig);
+  const panel = document.querySelector(`[name="${controlName}-metric"]`)
+    ?.closest(".repository-chart-controls");
+  REPOSITORY_METRIC_DEFINITIONS.forEach((metric) => {
+    const label = panel?.querySelector(`[data-repository-metric-label="${metric.metricName}"]`);
+    if (label) label.textContent = getRepositoryMetricLabel(metric, organization);
+  });
   updateRepositoryFilterMetricSummaries(chartConfig);
 
   if (
@@ -2141,6 +2413,34 @@ function attachEventListeners() {
 
   ORGANIZATION_REPOSITORY_CHARTS.forEach((chartConfig) => {
     const renderChart = () => renderOrganizationRepositoryComparisonDashboard(chartConfig);
+
+    const { organization, controlName } = chartConfig;
+    const panel = document.querySelector(`[name="${controlName}-metric"]`)
+      ?.closest(".repository-chart-controls");
+    const template = document.getElementById("repository-playback-template");
+    if (panel && template) {
+      const fragment = template.content.cloneNode(true);
+      fragment.querySelectorAll("[id], [name], [for], [list]").forEach((element) => {
+        for (const attribute of ["id", "name", "for", "list"]) {
+          const value = element.getAttribute(attribute);
+          if (value?.startsWith("arm-examples-")) {
+            element.setAttribute(attribute, value.replace("arm-examples-", `${organization}-`));
+          }
+        }
+      });
+      panel.prepend(fragment);
+      const resetPlayback = attachRepositoryPlayback(organization, renderChart);
+      panel.querySelectorAll(`[name="${organization}-lookback"]`).forEach((radio) => {
+        radio.addEventListener("change", () => {
+          updateRepositoryLookback(organization, radio.value === "all" ? null : Number(radio.value));
+          resetPlayback();
+          if (getRepositoryMetricFilterRules(chartConfig.controlName).rules.length) {
+            applyRepositoryFilterControls(chartConfig);
+          }
+          renderChart();
+        });
+      });
+    }
 
     document
       .querySelectorAll(
